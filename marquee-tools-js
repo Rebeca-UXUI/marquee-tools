@@ -1,0 +1,94 @@
+
+(() => {
+  // === Ajustes ===
+  const WRAPPER_SEL = ".marquee_list-wrapper";
+  const TRACK_SEL   = ".marquee_list";
+  const SPEED_PX_PER_SEC = 50;     // <-- más lento (prueba 50–90)
+  const DIRECTION = 1;            // -1 izquierda, 1 derecha
+
+  function buildLoop(wrapper) {
+    const track = wrapper.querySelector(TRACK_SEL);
+    if (!track) return;
+
+    // Limpieza si ya estaba inicializado
+    if (wrapper._marqueeTween) {
+      wrapper._marqueeTween.kill();
+      wrapper._marqueeTween = null;
+    }
+    // Restaurar posición
+    gsap.set(track, { x: 0 });
+
+    // Evitar que flex haga cosas raras
+    track.style.willChange = "transform";
+
+    // 1) Tomamos el set "original" (los hijos actuales sin clones previos)
+    // Si ya clonamos antes, guardamos cuántos eran la primera vez.
+    if (!wrapper._originalCount) wrapper._originalCount = track.children.length;
+
+    // Si hay clones de un init anterior, los removemos
+    while (track.children.length > wrapper._originalCount) {
+      track.removeChild(track.lastElementChild);
+    }
+
+    const originals = Array.from(track.children);
+    if (!originals.length) return;
+
+    // Medimos ancho del set original
+    const getOriginalWidth = () => {
+      let w = 0;
+      originals.forEach(el => w += el.getBoundingClientRect().width);
+      // + gaps de flex: más seguro usar scrollWidth del track con solo originales
+      // pero Webflow gaps a veces no entran bien en sumas manuales.
+      // Así que hacemos una medición real:
+      return track.scrollWidth;
+    };
+
+    // Forzamos reflow
+    const originalWidth = getOriginalWidth();
+    const wrapperWidth = wrapper.getBoundingClientRect().width;
+
+    // 2) Clonamos sets completos hasta cubrir al menos 2x wrapper
+    // (pero la distancia del loop será SIEMPRE el ancho del set original)
+    const cloneSetOnce = () => originals.forEach(el => track.appendChild(el.cloneNode(true)));
+
+    // mínimo 2 sets
+    cloneSetOnce();
+
+    // si aún no cubre, seguimos clonando sets
+    while (track.scrollWidth < wrapperWidth * 2.2) {
+      cloneSetOnce();
+    }
+
+    const distance = originalWidth;                // <-- clave: distancia estable
+    const duration = distance / SPEED_PX_PER_SEC;
+
+    // 3) Animación infinita sin salto
+    wrapper._marqueeTween = gsap.to(track, {
+      x: DIRECTION * -distance,
+      duration,
+      ease: "none",
+      repeat: -1,
+      modifiers: {
+        x: (x) => {
+          const v = parseFloat(x);
+          // Envolver exactamente en el ancho del set original
+          const wrapped = gsap.utils.wrap(-distance, 0, v);
+          return wrapped + "px";
+        }
+      }
+    });
+  }
+
+  function initAll() {
+    document.querySelectorAll(WRAPPER_SEL).forEach(buildLoop);
+  }
+
+  window.addEventListener("load", initAll);
+
+  // Resize: reinicio limpio con debounce
+  let t;
+  window.addEventListener("resize", () => {
+    clearTimeout(t);
+    t = setTimeout(initAll, 200);
+  }, { passive: true });
+})();
